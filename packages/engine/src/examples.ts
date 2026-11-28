@@ -53,7 +53,7 @@ export const examples: Record<string, WorkflowInput> = {
         type: "llm",
         label: "Summarize",
         position: { x: 600, y: 120 },
-        data: { provider: "mock", prompt: "Summarize this page in two sentences.\n\nTitle: {{fetch.title}}\n\n{{fetch.text}}", effort: "medium", maxTokens: 300 },
+        data: { provider: "mock", prompt: "Summarize this page in two sentences.\n\n{{fetch.text}}", effort: "medium", maxTokens: 300 },
       },
       { id: "result", type: "output", label: "Summary", position: { x: 900, y: 120 }, data: { value: "{{fetch.title}}\n\n{{summary}}" } },
     ],

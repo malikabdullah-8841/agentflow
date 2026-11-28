@@ -15,7 +15,8 @@ import {
 import Fastify from "fastify";
 import { z } from "zod";
 
-const PORT = Number(process.env.PORT ?? 8787);
+// Own variable name so a PORT meant for the web dev server (or a host platform) does not clash.
+const PORT = Number(process.env.AGENTFLOW_PORT ?? 8787);
 const HOST = process.env.HOST ?? "127.0.0.1";
 
 const providers: Partial<Record<ProviderId, LlmProvider>> = { mock: new MockProvider() };

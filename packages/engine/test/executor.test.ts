@@ -117,3 +117,11 @@ describe("mockReply", () => {
     expect(mockReply("Summarize this.\n\nOne. Two. Three.")).toBe("One. Two.");
   });
 });
+
+describe("mockReply for reply prompts", () => {
+  it("writes a short customer reply that quotes the message", () => {
+    const text = mockReply("Write a short, friendly reply to this customer.\n\nCould you add dark mode? Thanks!");
+    expect(text).toContain('You wrote: "Could you add dark mode?"');
+    expect(text).toMatch(/^Hi, thanks for reaching out\./);
+  });
+});

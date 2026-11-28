@@ -112,6 +112,11 @@ export function mockReply(prompt: string): string {
     const sentences = body.match(/[^.!?]+[.!?]/g) ?? [body];
     return sentences.slice(0, 2).map((s) => s.trim()).join(" ").slice(0, 400) || "Nothing to summarize.";
   }
+  if (/\b(reply|respond|answer)\b/i.test(prompt.split("\n")[0] ?? "")) {
+    const message = prompt.split(/\n\s*\n/).slice(1).join(" ").replace(/\s+/g, " ").trim();
+    const gist = message.match(/[^.!?]+[.!?]?/)?.[0]?.trim() ?? "";
+    return `Hi, thanks for reaching out.${gist ? ` You wrote: "${gist}"` : ""} I've passed this to the team and we'll get back to you within one business day.`;
+  }
   const firstLine = prompt.trim().split("\n")[0] ?? "";
   return `Mock reply: ${firstLine.slice(0, 160)}`;
 }
