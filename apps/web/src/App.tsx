@@ -16,6 +16,7 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "./components/Icon";
 import { Inspector } from "./components/Inspector";
 import { Palette } from "./components/Palette";
 import { RunPanel, type LogEntry } from "./components/RunPanel";
@@ -33,6 +34,7 @@ import {
 import { AgentNode } from "./nodes/AgentNode";
 
 const STORAGE_KEY = "agentflow:workflow:v1";
+const THEME_KEY = "agentflow:theme";
 const nodeTypes: NodeTypes = { agent: AgentNode };
 const edgeDefaults = { markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } };
 
@@ -47,6 +49,26 @@ export function App() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      const t = localStorage.getItem(THEME_KEY);
+      if (t === "dark" || t === "light") return t;
+    } catch {
+      /* storage unavailable */
+    }
+    return window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [theme]);
   const abortRef = useRef<AbortController | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const flow = useReactFlow<FlowNode, FlowEdge>();
@@ -94,6 +116,7 @@ export function App() {
     const id = setTimeout(() => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(toWorkflow(name, nodes, edges)));
+        setSavedAt(Date.now());
       } catch {
         /* private mode or full storage: saving is a convenience only */
       }
@@ -121,6 +144,7 @@ export function App() {
       return;
     }
     resetRun();
+    setPanelOpen(true);
     const controller = new AbortController();
     abortRef.current = controller;
     setRunning(true);
@@ -247,35 +271,46 @@ export function App() {
   };
 
   return (
-    <div className="app">
+    <div className={`app${panelOpen ? "" : " panel-closed"}`}>
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden="true" />
-          AgentFlow
+          <span className="logo" aria-hidden="true">
+            <Icon name="layers" size={15} />
+          </span>
+          <span>AgentFlow</span>
         </div>
-        <select
-          className="examples"
-          aria-label="Load an example"
-          value=""
-          onChange={(e) => {
-            const ex = examples.find((x) => x.key === e.target.value);
-            if (ex) load(ex.workflow);
-          }}
-        >
-          <option value="" disabled>
-            Examples…
-          </option>
-          {examples.map((ex) => (
-            <option key={ex.key} value={ex.key} title={ex.description}>
-              {ex.name}
+        <span className="crumb-sep">/</span>
+        <input className="wf-name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Workflow name" spellCheck={false} />
+        <span className="saved">{savedAt ? "Saved" : ""}</span>
+
+        <span className="spacer" />
+
+        <div className="select-wrap">
+          <select
+            className="btn"
+            aria-label="Load an example"
+            value=""
+            onChange={(e) => {
+              const ex = examples.find((x) => x.key === e.target.value);
+              if (ex) load(ex.workflow);
+            }}
+          >
+            <option value="" disabled>
+              Examples
             </option>
-          ))}
-        </select>
-        <button className="ghost" onClick={() => fileRef.current?.click()}>
-          Import
+            {examples.map((ex) => (
+              <option key={ex.key} value={ex.key} title={ex.description}>
+                {ex.name}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevron" size={14} />
+        </div>
+        <button className="btn" onClick={() => fileRef.current?.click()} title="Import a workflow (.json)">
+          <Icon name="upload" size={14} /> Import
         </button>
-        <button className="ghost" onClick={exportJson}>
-          Export
+        <button className="btn" onClick={exportJson} title="Download this workflow as JSON">
+          <Icon name="download" size={14} /> Export
         </button>
         <input
           ref={fileRef}
@@ -293,15 +328,21 @@ export function App() {
             }
           }}
         />
-        <span className="spacer" />
+        <span className="divider" />
         <span className={`provider ${claude?.ready ? "on" : ""}`} title={claude?.ready ? claude.model : "Set ANTHROPIC_API_KEY on the server to use Claude"}>
-          {claude?.ready ? `Claude ready · ${claude.model}` : "Mock mode"}
+          <span className="led" />
+          {claude?.ready ? "Claude connected" : "Offline mock"}
         </span>
-        <button className="ghost" onClick={resetRun} disabled={running}>
-          Clear
+        <button className="icon-btn" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} aria-label="Toggle theme" title="Toggle theme">
+          <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
         </button>
-        <button className={`run ${running ? "stop" : ""}`} onClick={() => void run()}>
-          {running ? "Stop" : "Run"} <kbd>⌘↵</kbd>
+        <button className="icon-btn" onClick={resetRun} disabled={running} aria-label="Clear results" title="Clear results">
+          <Icon name="eraser" size={16} />
+        </button>
+        <button className={`btn primary run${running ? " stop" : ""}`} onClick={() => void run()}>
+          <Icon name={running ? "stop" : "play"} size={13} />
+          {running ? "Stop" : "Run"}
+          <kbd>⌘↵</kbd>
         </button>
       </header>
 
@@ -332,11 +373,11 @@ export function App() {
           fitView
           minZoom={0.2}
           proOptions={{ hideAttribution: true }}
-          colorMode="dark"
+          colorMode={theme}
         >
           <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} />
           <Controls showInteractive={false} />
-          <MiniMap pannable zoomable nodeColor={(n) => KINDS[(n as FlowNode).data.kind].color} maskColor="rgba(8,11,18,.7)" />
+          <MiniMap pannable zoomable nodeColor={(n) => KINDS[(n as FlowNode).data.kind].color} maskColor={theme === "dark" ? "rgba(10,10,12,.72)" : "rgba(240,241,244,.72)"} />
         </ReactFlow>
       </main>
 
@@ -344,8 +385,7 @@ export function App() {
         node={selected}
         upstream={upstream}
         providers={providers}
-        workflowName={name}
-        onRename={setName}
+        stats={{ blocks: nodes.length, connections: edges.length }}
         onChange={(id, patch) =>
           setNodes((ns) =>
             ns.map((n) =>
@@ -365,6 +405,8 @@ export function App() {
         issues={issues}
         error={error}
         labels={labels}
+        open={panelOpen}
+        onToggle={() => setPanelOpen((o) => !o)}
         onFocus={(id) => {
           const n = nodes.find((x) => x.id === id);
           if (n) flow.setCenter(n.position.x + 120, n.position.y + 60, { zoom: 1.1, duration: 400 });

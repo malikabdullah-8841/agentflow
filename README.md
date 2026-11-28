@@ -6,7 +6,7 @@ Build AI agent workflows by connecting blocks on a canvas, then run them and wat
 
 AgentFlow is a small, readable take on tools like n8n or LangGraph Studio, focused on LLM workflows:
 
-- **Visual editor** built on React Flow: drag blocks, connect them, branch with conditions.
+- **Visual editor** built on React Flow: search and drag blocks, connect them, branch with conditions, light and dark themes.
 - **Live runs**: the server streams each step over Server-Sent Events, so blocks light up as they run, finish, skip or fail.
 - **Claude built in** through the official Anthropic SDK (`claude-opus-5-5` by default), with effort control and refusal fallback.
 - **Works offline**: a deterministic mock model lets every example run with no API key, in tests and in demos.

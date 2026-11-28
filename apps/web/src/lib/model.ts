@@ -23,16 +23,16 @@ export interface KindInfo {
   title: string;
   blurb: string;
   color: string;
-  icon: string;
+  group: "Data" | "AI" | "Logic";
 }
 
 export const KINDS: Record<NodeKind, KindInfo> = {
-  input: { title: "Input", blurb: "A value you type before running", color: "#60A5FA", icon: "⤓" },
-  llm: { title: "LLM", blurb: "Ask Claude (or the offline mock)", color: "#A78BFA", icon: "✦" },
-  tool: { title: "Tool", blurb: "Fetch a page, calculate, read JSON", color: "#F59E0B", icon: "⚙" },
-  condition: { title: "Condition", blurb: "Branch on true or false", color: "#F472B6", icon: "◇" },
-  template: { title: "Template", blurb: "Build text from earlier results", color: "#34D399", icon: "¶" },
-  output: { title: "Output", blurb: "A final result of the run", color: "#2EE6D6", icon: "⤒" },
+  input: { title: "Input", blurb: "A value you enter before the run", color: "#5B9DFF", group: "Data" },
+  llm: { title: "LLM", blurb: "Prompt Claude or the offline mock", color: "#9B87F5", group: "AI" },
+  tool: { title: "Tool", blurb: "Fetch a page, calculate, read JSON", color: "#E8A33D", group: "AI" },
+  condition: { title: "Condition", blurb: "Split the run into yes and no", color: "#E5679A", group: "Logic" },
+  template: { title: "Template", blurb: "Compose text from earlier results", color: "#3FB98A", group: "Logic" },
+  output: { title: "Output", blurb: "A final result of the run", color: "#2BB5C4", group: "Data" },
 };
 
 export const KIND_ORDER: NodeKind[] = ["input", "llm", "tool", "condition", "template", "output"];
