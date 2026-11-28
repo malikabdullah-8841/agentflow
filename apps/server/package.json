@@ -1,0 +1,20 @@
+{
+  "name": "@agentflow/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/index.ts",
+    "start": "tsx --env-file-if-exists=../../.env src/index.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  },
+  "dependencies": {
+    "@agentflow/engine": "*",
+    "@fastify/cors": "^11.4.3",
+    "fastify": "^5.12.8",
+    "zod": "^3.25.76"
+  }
+}
