@@ -7,7 +7,7 @@ Build AI agent workflows by connecting blocks on a canvas, then run them and wat
 AgentFlow is a small, readable take on tools like n8n or LangGraph Studio, focused on LLM workflows:
 
 - **Visual editor** built on React Flow: search and drag blocks, connect them, branch with conditions, light and dark themes.
-- **Live runs**: the server streams each step over Server-Sent Events, so blocks light up as they run, finish, skip or fail.
+- **Live runs**: the server streams each step over Server-Sent Events, so blocks light up as they run, finish, skip or fail, and LLM blocks show their text word by word as the model writes it.
 - **Claude built in** through the official Anthropic SDK (`claude-opus-5-5` by default), with effort control and refusal fallback.
 - **Works offline**: a deterministic mock model lets every example run with no API key, in tests and in demos.
 - **Typed engine** with 40+ tests: graph validation, cycle detection, branching, retries, timeouts and cancellation.
@@ -60,7 +60,7 @@ flowchart LR
 1. The editor turns the canvas into a JSON workflow and posts it to `/api/run`.
 2. The engine validates it (unknown references, broken edges, cycles, wrong branch handles) and sorts blocks topologically.
 3. Blocks run in order. A block runs when at least one incoming edge is active; after a condition, only the matching branch is active, so the other branch is skipped.
-4. Each step is streamed back as an event. Closing the connection aborts the run, including an LLM call in flight.
+4. Each step is streamed back as an event. LLM blocks also send `node_delta` events with each piece of text as it arrives (tagged with the retry attempt, so a retried call starts its text again). Closing the connection aborts the run, including an LLM call in flight.
 
 ## Project layout
 
@@ -87,7 +87,7 @@ npm run build       # production build of the editor
 
 ## Roadmap
 
-- [ ] Stream Claude's tokens into the LLM block as they arrive
+- [x] Stream Claude's tokens into the LLM block as they arrive
 - [ ] Run history stored in SQLite, with replay
 - [ ] Map block: run part of a workflow once per item in a list
 - [ ] Agent block: Claude chooses which tools to call

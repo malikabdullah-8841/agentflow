@@ -215,6 +215,12 @@ kbd {
   margin: 0 12px 12px; padding: 8px 10px; border-radius: 6px; background: var(--code-bg); border: 1px solid var(--line);
   font-size: 11px; line-height: 1.5; color: var(--soft); white-space: pre-wrap; word-break: break-word; max-height: 84px; overflow: hidden;
 }
+.node-out.is-streaming::after {
+  content: ""; display: inline-block; width: 6px; height: 11px; margin-left: 2px; vertical-align: -1px;
+  background: var(--kind); animation: caret 1s steps(1) infinite;
+}
+@keyframes caret { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .node-out.is-streaming::after { animation: none; } }
 .node-err { margin: 0 12px 12px; font-size: 12px; color: var(--bad); }
 .node-ms { position: absolute; right: 12px; top: 12px; font-size: 10.5px; color: var(--mute); display: none; }
 .node.s-done .node-ms { display: block; right: 40px; }

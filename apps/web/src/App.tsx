@@ -151,6 +151,18 @@ export function App() {
     const t0 = performance.now();
 
     const onEvent = (e: RunEvent) => {
+      if (e.type === "node_delta") {
+        // Text pieces arrive many times a second: update the node, keep them out of the log.
+        setNodes((ns) =>
+          ns.map((n) => {
+            if (n.id !== e.nodeId) return n;
+            const prev = n.data.run;
+            const partial = prev?.attempt === e.attempt ? (prev.partial ?? "") + e.text : e.text;
+            return { ...n, data: { ...n.data, run: { status: "running", partial, attempt: e.attempt } } };
+          }),
+        );
+        return;
+      }
       setLog((l) => [...l, { event: e, t: Math.round(performance.now() - t0) }]);
       switch (e.type) {
         case "node_start":
@@ -191,7 +203,7 @@ export function App() {
       setRunning(false);
       abortRef.current = null;
     }
-  }, [edges, name, nodes, resetRun, running, setEdges, setRun]);
+  }, [edges, name, nodes, resetRun, running, setEdges, setNodes, setRun]);
 
   // ⌘/Ctrl + Enter runs or stops.
   useEffect(() => {

@@ -9,6 +9,7 @@ function AgentNodeView({ id, data, selected }: NodeProps<FlowNode>) {
   const info = KINDS[data.kind];
   const status = data.run?.status ?? "idle";
   const out = data.run?.status === "done" ? preview(data.run.output) : "";
+  const streaming = status === "running" && data.run?.partial ? data.run.partial : "";
 
   return (
     <div className={`node s-${status}${selected ? " is-selected" : ""}`} style={{ ["--kind" as string]: info.color }}>
@@ -34,6 +35,11 @@ function AgentNodeView({ id, data, selected }: NodeProps<FlowNode>) {
       <div className="node-body">{summarize(data.kind, data.config)}</div>
 
       {out && <pre className="node-out">{clip(out, 160)}</pre>}
+      {streaming && (
+        <pre className="node-out is-streaming" aria-live="polite">
+          {tail(streaming, 160)}
+        </pre>
+      )}
       {data.run?.status === "error" && <div className="node-err">{data.run.error}</div>}
       {data.run?.ms !== undefined && status !== "running" && <div className="node-ms">{formatMs(data.run.ms)}</div>}
 
@@ -49,6 +55,12 @@ function AgentNodeView({ id, data, selected }: NodeProps<FlowNode>) {
       )}
     </div>
   );
+}
+
+/** The last n characters on one line, so the newest streamed words stay visible. */
+function tail(text: string, n: number): string {
+  const one = text.replace(/\s+/g, " ").trimStart();
+  return one.length > n ? `…${one.slice(-(n - 1))}` : one;
 }
 
 function formatMs(ms: number): string {

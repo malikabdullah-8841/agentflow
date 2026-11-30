@@ -7,6 +7,10 @@ export interface RunState {
   error?: string;
   ms?: number;
   meta?: Record<string, unknown>;
+  /** Text an LLM node has streamed so far, while it is still running. */
+  partial?: string;
+  /** Which retry the partial text belongs to; a new attempt starts the text again. */
+  attempt?: number;
 }
 
 export type NodeData = {
