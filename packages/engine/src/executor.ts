@@ -71,11 +71,37 @@ export async function* runWorkflow(input: WorkflowInput | Workflow, options: Run
     yield { type: "node_start", nodeId: id, at: now() };
     const t0 = now();
     try {
-      const result = await withRetries(
-        () => runNode(node, context, options),
+      // LLM text arrives through a callback while the node is still running. Queue it and
+      // hand it out as node_delta events until the node settles.
+      const pending: RunEvent[] = [];
+      let wake: (() => void) | undefined;
+      let settled = false;
+      const task = withRetries(
+        (attempt) =>
+          runNode(node, context, options, (text) => {
+            pending.push({ type: "node_delta", nodeId: id, text, attempt });
+            wake?.();
+          }),
         RETRYABLE_KINDS.has(node.type) ? (options.retries ?? 1) : 0,
         options.signal,
       );
+      const done = () => {
+        settled = true;
+        wake?.();
+      };
+      task.then(done, done);
+      while (!settled || pending.length) {
+        if (pending.length) {
+          yield pending.shift()!;
+          continue;
+        }
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          if (settled || pending.length) resolve();
+        });
+        wake = undefined;
+      }
+      const result = await task;
       context[id] = result.output;
       if (node.type === "input") context[node.data.name] = result.output;
       if (node.type === "output") outputs[node.label || node.id] = result.output;
@@ -109,7 +135,12 @@ export async function runToCompletion(input: WorkflowInput | Workflow, options: 
   return { status: end.status, outputs: end.outputs, events };
 }
 
-async function runNode(node: WorkflowNode, ctx: Record<string, unknown>, opts: RunOptions): Promise<NodeResult> {
+async function runNode(
+  node: WorkflowNode,
+  ctx: Record<string, unknown>,
+  opts: RunOptions,
+  onText: (text: string) => void,
+): Promise<NodeResult> {
   const signal = nodeSignal(opts.signal, opts.nodeTimeoutMs ?? 90_000);
   switch (node.type) {
     case "input": {
@@ -132,6 +163,7 @@ async function runNode(node: WorkflowNode, ctx: Record<string, unknown>, opts: R
         effort: node.data.effort,
         maxTokens: node.data.maxTokens,
         signal,
+        onText,
       });
       return {
         output: result.text,
@@ -185,10 +217,10 @@ async function runNode(node: WorkflowNode, ctx: Record<string, unknown>, opts: R
   }
 }
 
-async function withRetries<T>(fn: () => Promise<T>, retries: number, signal?: AbortSignal): Promise<T> {
+async function withRetries<T>(fn: (attempt: number) => Promise<T>, retries: number, signal?: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await fn();
+      return await fn(attempt);
     } catch (err) {
       const permanent = err instanceof ToolError || err instanceof RefusalError || signal?.aborted;
       if (permanent || attempt >= retries) throw err;

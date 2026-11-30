@@ -84,6 +84,38 @@ describe("runWorkflow", () => {
     expect(outputs.out).toBe("ok");
   });
 
+  it("streams LLM text as node_delta events that add up to the output", async () => {
+    const { events } = await runToCompletion(triage, { providers, inputs: { ticket: "Please add a dark mode, it would be a great feature." } });
+    const deltas = events.filter((e) => e.type === "node_delta" && e.nodeId === "reply");
+    const end = events.find((e) => e.type === "node_end" && e.nodeId === "reply");
+    expect(deltas.length).toBeGreaterThan(1);
+    expect(deltas.map((e) => (e.type === "node_delta" ? e.text : "")).join("")).toBe(end?.type === "node_end" ? end.output : null);
+
+    const types = events.filter((e) => "nodeId" in e && e.nodeId === "reply").map((e) => e.type);
+    expect(types[0]).toBe("node_start");
+    expect(types.at(-1)).toBe("node_end");
+  });
+
+  it("marks text from a retried attempt so listeners can drop it", async () => {
+    let calls = 0;
+    const flaky: LlmProvider = {
+      id: "mock",
+      async complete(req) {
+        calls++;
+        req.onText?.(calls === 1 ? "half an ans" : "ok");
+        if (calls === 1) throw new Error("connection reset");
+        return { text: "ok", model: "flaky" };
+      },
+    };
+    const wf = { nodes: [{ id: "ask", type: "llm" as const, data: { provider: "mock" as const, prompt: "hi" } }], edges: [] };
+    const { events } = await runToCompletion(wf, { providers: { mock: flaky }, retries: 1 });
+    const deltas = events.flatMap((e) => (e.type === "node_delta" ? [[e.attempt, e.text]] : []));
+    expect(deltas).toEqual([
+      [0, "half an ans"],
+      [1, "ok"],
+    ]);
+  });
+
   it("explains a missing Claude key instead of crashing", async () => {
     const wf = { nodes: [{ id: "ask", type: "llm" as const, data: { provider: "claude" as const, prompt: "hi" } }], edges: [] };
     const { status, events } = await runToCompletion(wf, { providers, retries: 0 });

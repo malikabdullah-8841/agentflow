@@ -106,6 +106,11 @@ export type NodeStatus = "idle" | "running" | "done" | "skipped" | "error";
 export type RunEvent =
   | { type: "run_start"; runId: string; order: string[]; at: number }
   | { type: "node_start"; nodeId: string; at: number }
+  /**
+   * Text an LLM node has produced so far, sent as it arrives. `attempt` starts at 0 and goes up
+   * when the node is retried, so a listener knows to throw away text from the failed attempt.
+   */
+  | { type: "node_delta"; nodeId: string; text: string; attempt: number }
   | { type: "node_end"; nodeId: string; output: unknown; ms: number; meta?: Record<string, unknown> }
   | { type: "node_skip"; nodeId: string; reason: string }
   | { type: "node_error"; nodeId: string; error: string; ms: number }

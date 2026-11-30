@@ -9,6 +9,8 @@ export interface CompletionRequest {
   effort: "low" | "medium" | "high";
   maxTokens: number;
   signal?: AbortSignal;
+  /** Called with each piece of text as the model produces it. Without it, the call does not stream. */
+  onText?: (text: string) => void;
 }
 
 export interface CompletionResult {
@@ -50,19 +52,26 @@ export class ClaudeProvider implements LlmProvider {
   }
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
-    const response = await this.client.beta.messages.create(
-      {
-        model: req.model || this.defaultModel,
-        max_tokens: req.maxTokens,
-        ...(req.system ? { system: req.system } : {}),
-        messages: [{ role: "user", content: req.prompt }],
-        output_config: { effort: req.effort },
-        // If a safety classifier declines, the API retries on a suitable model in the same call.
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-      },
-      { signal: req.signal },
-    );
+    const params = {
+      model: req.model || this.defaultModel,
+      max_tokens: req.maxTokens,
+      ...(req.system ? { system: req.system } : {}),
+      messages: [{ role: "user" as const, content: req.prompt }],
+      output_config: { effort: req.effort },
+      // If a safety classifier declines, the API retries on a suitable model in the same call.
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default" as const,
+    };
+
+    let response;
+    if (req.onText) {
+      const onText = req.onText;
+      const stream = this.client.beta.messages.stream(params, { signal: req.signal });
+      stream.on("text", (delta) => onText(delta));
+      response = await stream.finalMessage();
+    } else {
+      response = await this.client.beta.messages.create(params, { signal: req.signal });
+    }
 
     if (response.stop_reason === "refusal") {
       throw new RefusalError(`Claude declined this request${response.stop_details?.category ? ` (${response.stop_details.category})` : ""}`);
@@ -93,8 +102,20 @@ export class MockProvider implements LlmProvider {
   constructor(private readonly latencyMs = 350) {}
 
   async complete(req: CompletionRequest): Promise<CompletionResult> {
-    await sleep(this.latencyMs, req.signal);
-    return { text: mockReply(req.prompt), model: "mock-1" };
+    const text = mockReply(req.prompt);
+    if (!req.onText) {
+      await sleep(this.latencyMs, req.signal);
+      return { text, model: "mock-1" };
+    }
+    // Stream word by word over roughly the same total time, so the editor shows text arriving.
+    const words = text.match(/\S+\s*/g) ?? [text];
+    await sleep(Math.round(this.latencyMs * 0.4), req.signal);
+    const step = Math.round((this.latencyMs * 0.6) / words.length);
+    for (const word of words) {
+      await sleep(step, req.signal);
+      req.onText(word);
+    }
+    return { text, model: "mock-1" };
   }
 }
 
