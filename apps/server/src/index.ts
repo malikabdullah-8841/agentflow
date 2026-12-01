@@ -43,7 +43,7 @@ app.get("/api/examples", async () =>
 
 const RunBody = z.object({
   workflow: WorkflowSchema,
-  inputs: z.record(z.string()).optional(),
+  inputs: z.record(z.string(), z.string()).optional(),
 });
 
 app.post("/api/validate", async (request, reply) => {
