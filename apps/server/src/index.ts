@@ -13,17 +13,23 @@ import {
   type ProviderId,
 } from "@agentflow/engine";
 import Fastify from "fastify";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { RunRecorder, RunStore } from "./store.js";
 
 // Own variable name so a PORT meant for the web dev server (or a host platform) does not clash.
 const PORT = Number(process.env.AGENTFLOW_PORT ?? 8787);
 const HOST = process.env.HOST ?? "127.0.0.1";
+const DB_PATH = process.env.AGENTFLOW_DB ?? fileURLToPath(new URL("../../../.data/agentflow.db", import.meta.url));
 
 const providers: Partial<Record<ProviderId, LlmProvider>> = { mock: new MockProvider() };
 if (hasClaudeCredentials()) providers.claude = new ClaudeProvider();
 
+const store = new RunStore(DB_PATH);
+
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? "info" }, bodyLimit: 1_000_000 });
 await app.register(cors, { origin: (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(",") });
+app.addHook("onClose", async () => store.close());
 
 app.get("/api/health", async () => ({ ok: true }));
 
@@ -77,12 +83,16 @@ app.post("/api/run", async (request, reply) => {
   });
 
   const send = (event: string, data: unknown) => reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  const recorder = new RunRecorder(store, parsed.data.workflow, (err) =>
+    request.log.error({ err }, "run history recording failed"),
+  );
   try {
     for await (const event of runWorkflow(parsed.data.workflow, {
       providers,
       inputs: parsed.data.inputs,
       signal: controller.signal,
     })) {
+      recorder.record(event);
       send(event.type, event);
     }
   } catch (err) {
@@ -92,6 +102,19 @@ app.post("/api/run", async (request, reply) => {
   } finally {
     reply.raw.end();
   }
+});
+
+app.get("/api/runs", async () => store.list());
+
+app.get<{ Params: { id: string } }>("/api/runs/:id", async (request, reply) => {
+  const run = store.get(request.params.id);
+  if (!run) return reply.code(404).send({ message: "run not found" });
+  return run;
+});
+
+app.delete<{ Params: { id: string } }>("/api/runs/:id", async (request, reply) => {
+  if (!store.delete(request.params.id)) return reply.code(404).send({ message: "run not found" });
+  return { ok: true };
 });
 
 function zodIssues(error: z.ZodError) {
