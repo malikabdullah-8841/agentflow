@@ -20,7 +20,19 @@ import { Icon } from "./components/Icon";
 import { Inspector } from "./components/Inspector";
 import { Palette } from "./components/Palette";
 import { RunPanel, type LogEntry } from "./components/RunPanel";
-import { fetchExamples, fetchProviders, RunRejected, runWorkflow, type ExampleInfo, type Issue, type ProviderInfo } from "./lib/api";
+import {
+  deleteRun,
+  fetchExamples,
+  fetchProviders,
+  fetchRun,
+  fetchRuns,
+  RunRejected,
+  runWorkflow,
+  type ExampleInfo,
+  type Issue,
+  type ProviderInfo,
+  type RunSummary,
+} from "./lib/api";
 import {
   defaultConfig,
   fromWorkflow,
@@ -34,6 +46,19 @@ import {
 import { AgentNode } from "./nodes/AgentNode";
 
 const STORAGE_KEY = "agentflow:workflow:v1";
+
+/** Waits, but wakes up at once when the signal aborts. */
+function pause(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const id = setTimeout(done, ms);
+    function done() {
+      clearTimeout(id);
+      signal.removeEventListener("abort", done);
+      resolve();
+    }
+    signal.addEventListener("abort", done);
+  });
+}
 const THEME_KEY = "agentflow:theme";
 const nodeTypes: NodeTypes = { agent: AgentNode };
 const edgeDefaults = { markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 } };
@@ -49,6 +74,8 @@ export function App() {
   const [issues, setIssues] = useState<Issue[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [replaying, setReplaying] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">(() => {
@@ -93,9 +120,14 @@ export function App() {
     [flow, setEdges, setNodes],
   );
 
+  const refreshRuns = useCallback(() => {
+    fetchRuns().then(setRuns).catch(() => undefined);
+  }, []);
+
   // First load: providers, examples, and the last workflow from this browser (or the first example).
   useEffect(() => {
     fetchProviders().then(setProviders).catch(() => setError("Cannot reach the AgentFlow server. Is `npm run dev` running?"));
+    refreshRuns();
     fetchExamples()
       .then((list) => {
         setExamples(list);
@@ -108,7 +140,7 @@ export function App() {
         load(saved ?? list[0]?.workflow);
       })
       .catch(() => undefined);
-  }, [load]);
+  }, [load, refreshRuns]);
 
   // Save the design (not the run results) on every change.
   useEffect(() => {
@@ -138,19 +170,9 @@ export function App() {
     setError(null);
   }, [setEdges, setNodes]);
 
-  const run = useCallback(async () => {
-    if (running) {
-      abortRef.current?.abort();
-      return;
-    }
-    resetRun();
-    setPanelOpen(true);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setRunning(true);
-    const t0 = performance.now();
-
-    const onEvent = (e: RunEvent) => {
+  /** Applies one run event to the canvas and the log. Live runs and replays share it. */
+  const applyEvent = useCallback(
+    (e: RunEvent, t: number) => {
       if (e.type === "node_delta") {
         // Text pieces arrive many times a second: update the node, keep them out of the log.
         setNodes((ns) =>
@@ -163,7 +185,7 @@ export function App() {
         );
         return;
       }
-      setLog((l) => [...l, { event: e, t: Math.round(performance.now() - t0) }]);
+      setLog((l) => [...l, { event: e, t }]);
       switch (e.type) {
         case "node_start":
           setRun(e.nodeId, { status: "running" });
@@ -192,18 +214,70 @@ export function App() {
           setEdges((es) => es.map((ed) => ({ ...ed, animated: false })));
           break;
       }
-    };
+    },
+    [setEdges, setNodes, setRun],
+  );
+
+  const busy = running || replaying;
+
+  const run = useCallback(async () => {
+    if (busy) {
+      abortRef.current?.abort();
+      return;
+    }
+    resetRun();
+    setPanelOpen(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setRunning(true);
+    const t0 = performance.now();
 
     try {
-      await runWorkflow(toWorkflow(name, nodes, edges), onEvent, controller.signal);
+      await runWorkflow(toWorkflow(name, nodes, edges), (e) => applyEvent(e, Math.round(performance.now() - t0)), controller.signal);
     } catch (err) {
       if (err instanceof RunRejected) setIssues(err.issues);
       else if (!controller.signal.aborted) setError(err instanceof Error ? err.message : String(err));
     } finally {
       setRunning(false);
       abortRef.current = null;
+      refreshRuns();
     }
-  }, [edges, name, nodes, resetRun, running, setEdges, setNodes, setRun]);
+  }, [applyEvent, busy, edges, name, nodes, refreshRuns, resetRun]);
+
+  /** Loads a stored run onto the canvas and plays its events back with their original pacing. */
+  const replay = useCallback(
+    async (id: string) => {
+      if (busy) return;
+      let detail: Awaited<ReturnType<typeof fetchRun>>;
+      try {
+        detail = await fetchRun(id);
+      } catch {
+        setError("Could not load that run. It may have been deleted.");
+        refreshRuns();
+        return;
+      }
+      load(detail.workflow);
+      setPanelOpen(true);
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setReplaying(true);
+      try {
+        let prev = 0;
+        for (const { t, event } of detail.events) {
+          // Keep the recorded rhythm, but never make the viewer sit through a long pause.
+          const gap = Math.min(Math.max(t - prev, 0), 600);
+          prev = t;
+          if (gap > 0) await pause(gap, controller.signal);
+          if (controller.signal.aborted) return;
+          applyEvent(event, t);
+        }
+      } finally {
+        setReplaying(false);
+        abortRef.current = null;
+      }
+    },
+    [applyEvent, busy, load, refreshRuns],
+  );
 
   // ⌘/Ctrl + Enter runs or stops.
   useEffect(() => {
@@ -348,12 +422,12 @@ export function App() {
         <button className="icon-btn" onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} aria-label="Toggle theme" title="Toggle theme">
           <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
         </button>
-        <button className="icon-btn" onClick={resetRun} disabled={running} aria-label="Clear results" title="Clear results">
+        <button className="icon-btn" onClick={resetRun} disabled={busy} aria-label="Clear results" title="Clear results">
           <Icon name="eraser" size={16} />
         </button>
-        <button className={`btn primary run${running ? " stop" : ""}`} onClick={() => void run()}>
-          <Icon name={running ? "stop" : "play"} size={13} />
-          {running ? "Stop" : "Run"}
+        <button className={`btn primary run${busy ? " stop" : ""}`} onClick={() => void run()}>
+          <Icon name={busy ? "stop" : "play"} size={13} />
+          {busy ? "Stop" : "Run"}
           <kbd>⌘↵</kbd>
         </button>
       </header>
@@ -417,8 +491,13 @@ export function App() {
         issues={issues}
         error={error}
         labels={labels}
+        runs={runs}
+        replaying={replaying}
         open={panelOpen}
         onToggle={() => setPanelOpen((o) => !o)}
+        onReplay={(id) => void replay(id)}
+        onDeleteRun={(id) => void deleteRun(id).then(refreshRuns, refreshRuns)}
+        onRefreshRuns={refreshRuns}
         onFocus={(id) => {
           const n = nodes.find((x) => x.id === id);
           if (n) flow.setCenter(n.position.x + 120, n.position.y + 60, { zoom: 1.1, duration: 400 });

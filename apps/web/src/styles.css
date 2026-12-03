@@ -334,6 +334,24 @@ kbd {
 .log em { color: var(--mute); font-style: normal; }
 .log .ev-node_error { color: var(--bad); }
 .log .ev-run_end { color: var(--ink); font-weight: 500; }
+.history { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.history li { display: flex; align-items: center; gap: 4px; }
+.history .hrow {
+  flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 6px 10px; border-radius: 7px; font-size: 12.5px; text-align: left;
+  color: var(--soft); background: transparent; border: 1px solid transparent;
+}
+.history .hrow:hover { background: var(--hover); border-color: var(--line); color: var(--ink); }
+.history .hrow:disabled { opacity: 0.5; }
+.history .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.history .dot.st-success { background: var(--ok); }
+.history .dot.st-error { background: var(--bad); }
+.history .dot.st-aborted, .history .dot.st-running { background: var(--warn); }
+.history .hname { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.history .hmeta { color: var(--mute); font-size: 11.5px; white-space: nowrap; margin-left: auto; }
+.history .hplay { color: var(--mute); flex: none; }
+.history .hrow:hover .hplay { color: var(--ink); }
+
 .issues { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .issues button {
   width: 100%; text-align: left; padding: 7px 12px; border-radius: 6px; font-size: 12.5px;

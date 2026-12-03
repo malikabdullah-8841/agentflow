@@ -9,6 +9,7 @@ AgentFlow is a small, readable take on tools like n8n or LangGraph Studio, focus
 - **Visual editor** built on React Flow: search and drag blocks, connect them, branch with conditions, light and dark themes.
 - **Live runs**: the server streams each step over Server-Sent Events, so blocks light up as they run, finish, skip or fail, and LLM blocks show their text word by word as the model writes it.
 - **Claude built in** through the official Anthropic SDK (`claude-opus-5-5` by default), with effort control and refusal fallback.
+- **Run history**: every run is recorded in SQLite; a History tab lists past runs and replays any of them on the canvas with the original timing.
 - **Works offline**: a deterministic mock model lets every example run with no API key, in tests and in demos.
 - **Typed engine** with 40+ tests: graph validation, cycle detection, branching, retries, timeouts and cancellation.
 
@@ -61,12 +62,13 @@ flowchart LR
 2. The engine validates it (unknown references, broken edges, cycles, wrong branch handles) and sorts blocks topologically.
 3. Blocks run in order. A block runs when at least one incoming edge is active; after a condition, only the matching branch is active, so the other branch is skipped.
 4. Each step is streamed back as an event. LLM blocks also send `node_delta` events with each piece of text as it arrives (tagged with the retry attempt, so a retried call starts its text again). Closing the connection aborts the run, including an LLM call in flight.
+5. While it streams, the server also records the run (workflow, every event with its timestamp, the outcome) in a SQLite file (`.data/agentflow.db`, override with `AGENTFLOW_DB`). The editor's **History** tab lists the last runs; picking one loads that workflow and replays the events with their recorded pacing. The newest 200 runs are kept.
 
 ## Project layout
 
 ```
 packages/engine   Workflow schema, validation, executor, tools, providers, tests
-apps/server       Fastify API: /api/run (SSE), /api/validate, /api/examples, /api/providers
+apps/server       Fastify API: /api/run (SSE), /api/runs (history), /api/validate, /api/examples, /api/providers
 apps/web          Vite + React editor
 ```
 
@@ -74,7 +76,7 @@ apps/web          Vite + React editor
 
 ```bash
 npm run dev         # API on :8787 and editor on :5173
-npm test            # engine tests (Vitest)
+npm test            # engine and server tests (Vitest)
 npm run typecheck   # all workspaces
 npm run build       # production build of the editor
 ```
@@ -88,7 +90,7 @@ npm run build       # production build of the editor
 ## Roadmap
 
 - [x] Stream Claude's tokens into the LLM block as they arrive
-- [ ] Run history stored in SQLite, with replay
+- [x] Run history stored in SQLite, with replay
 - [ ] Map block: run part of a workflow once per item in a list
 - [ ] Agent block: Claude chooses which tools to call
 - [ ] Retrieval block: search a small set of documents (RAG)

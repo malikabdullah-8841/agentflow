@@ -20,6 +20,30 @@ export interface ExampleInfo {
   workflow: WorkflowInput;
 }
 
+export type RunStatus = "running" | "success" | "error" | "aborted";
+
+export interface RunSummary {
+  id: string;
+  name: string;
+  status: RunStatus;
+  startedAt: number;
+  /** Total duration; null while the run is still going. */
+  ms: number | null;
+  nodeCount: number;
+}
+
+export interface StoredEvent {
+  /** Milliseconds since the run started; replay keeps this pacing. */
+  t: number;
+  event: RunEvent;
+}
+
+export interface RunDetail extends RunSummary {
+  workflow: WorkflowInput;
+  outputs: Record<string, unknown> | null;
+  events: StoredEvent[];
+}
+
 export class RunRejected extends Error {
   constructor(public readonly issues: Issue[]) {
     super(issues.map((i) => i.message).join("\n"));
@@ -34,6 +58,13 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const fetchProviders = () => getJson<ProviderInfo[]>("/api/providers");
 export const fetchExamples = () => getJson<ExampleInfo[]>("/api/examples");
+export const fetchRuns = () => getJson<RunSummary[]>("/api/runs");
+export const fetchRun = (id: string) => getJson<RunDetail>(`/api/runs/${encodeURIComponent(id)}`);
+
+export async function deleteRun(id: string): Promise<void> {
+  const res = await fetch(`/api/runs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok && res.status !== 404) throw new Error(`deleting the run failed (${res.status})`);
+}
 
 /**
  * Starts a run and calls onEvent for every Server-Sent Event the server streams back.

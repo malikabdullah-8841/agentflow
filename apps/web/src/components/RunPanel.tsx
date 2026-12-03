@@ -1,6 +1,6 @@
 import type { RunEvent } from "@agentflow/engine/types";
 import { useState } from "react";
-import type { Issue } from "../lib/api";
+import type { Issue, RunSummary } from "../lib/api";
 import { preview } from "../lib/model";
 import { Icon } from "./Icon";
 
@@ -10,25 +10,33 @@ export interface LogEntry {
   t: number;
 }
 
+type Tab = "outputs" | "log" | "history";
+
 interface Props {
   log: LogEntry[];
   issues: Issue[];
   error: string | null;
   labels: Record<string, string>;
+  runs: RunSummary[];
+  replaying: boolean;
   open: boolean;
   onToggle: () => void;
   onFocus: (nodeId: string) => void;
+  onReplay: (id: string) => void;
+  onDeleteRun: (id: string) => void;
+  onRefreshRuns: () => void;
 }
 
-export function RunPanel({ log, issues, error, labels, open, onToggle, onFocus }: Props) {
-  const [tab, setTab] = useState<"outputs" | "log">("outputs");
+export function RunPanel({ log, issues, error, labels, runs, replaying, open, onToggle, onFocus, onReplay, onDeleteRun, onRefreshRuns }: Props) {
+  const [tab, setTab] = useState<Tab>("outputs");
   const events = log.map((l) => l.event);
   const end = [...events].reverse().find((e) => e.type === "run_end");
-  const running = events.length > 0 && !end;
+  const running = events.length > 0 && !end && !replaying;
   const name = (id: string) => labels[id] ?? id;
   const problems = issues.length + (error ? 1 : 0);
-  const pick = (t: "outputs" | "log") => {
+  const pick = (t: Tab) => {
     setTab(t);
+    if (t === "history") onRefreshRuns();
     if (!open) onToggle();
   };
 
@@ -42,13 +50,21 @@ export function RunPanel({ log, issues, error, labels, open, onToggle, onFocus }
           <button role="tab" aria-selected={tab === "log"} onClick={() => pick("log")}>
             Logs {events.length > 0 && <span className="count">{events.length}</span>}
           </button>
+          <button role="tab" aria-selected={tab === "history"} onClick={() => pick("history")}>
+            History
+          </button>
         </div>
+        {replaying && (
+          <span className="pill run-running">
+            <span className="spinner" /> Replaying
+          </span>
+        )}
         {running && (
           <span className="pill run-running">
             <span className="spinner" /> Running
           </span>
         )}
-        {end?.type === "run_end" && (
+        {!replaying && end?.type === "run_end" && (
           <span className={`pill run-${end.status}`}>
             {end.status === "success" ? "Succeeded" : end.status === "error" ? "Failed" : "Stopped"} · {(end.ms / 1000).toFixed(2)} s
           </span>
@@ -109,10 +125,42 @@ export function RunPanel({ log, issues, error, labels, open, onToggle, onFocus }
             ) : (
               <p className="muted center">No events yet.</p>
             ))}
+
+          {tab === "history" &&
+            (runs.length ? (
+              <ol className="history">
+                {runs.map((r) => (
+                  <li key={r.id}>
+                    <button className="hrow" onClick={() => onReplay(r.id)} title="Load this run and replay it" disabled={replaying}>
+                      <span className={`dot st-${r.status}`} />
+                      <span className="hname">{r.name}</span>
+                      <span className="hmeta">
+                        {r.nodeCount} block{r.nodeCount === 1 ? "" : "s"}
+                        {r.ms != null && <> · {(r.ms / 1000).toFixed(2)} s</>} · {timeAgo(r.startedAt)}
+                      </span>
+                      <Icon name="play" size={11} className="hplay" />
+                    </button>
+                    <button className="icon-btn" aria-label={`Delete run of ${r.name}`} title="Delete this run" onClick={() => onDeleteRun(r.id)}>
+                      <Icon name="trash" size={13} />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="muted center">Finished runs are kept here. Run the workflow to record one.</p>
+            ))}
         </div>
       )}
     </section>
   );
+}
+
+function timeAgo(ts: number): string {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(ts).toLocaleDateString();
 }
 
 function describe(e: RunEvent, name: (id: string) => string) {
